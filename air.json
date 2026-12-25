@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "files": {
+    "etc/bash/klokast-air.sh": {
+      "source": "root/etc/bash/klokast-air.sh",
+      "mode": "0644"
+    },
+    "etc/codex/requirements.toml": {
+      "source": "root/etc/codex/requirements.toml",
+      "mode": "0644"
+    },
+    "etc/motd": {
+      "source": "root/etc/motd",
+      "mode": "0644"
+    },
+    "etc/tmux.conf": {
+      "source": "root/etc/tmux.conf",
+      "mode": "0644"
+    },
+    "usr/local/bin/klokast-air-workspace": {
+      "source": "lib/air_workspace.py",
+      "mode": "0755"
+    },
+    "usr/local/lib/klokast-air/air_image_workspace.py": {
+      "source": "lib/air_image_workspace.py",
+      "mode": "0644"
+    },
+    "usr/local/lib/klokast-air/air_workspace.py": {
+      "source": "lib/air_workspace.py",
+      "mode": "0644"
+    },
+    "usr/local/lib/klokast-air/codex_live.py": {
+      "source": "lib/codex_live.py",
+      "mode": "0644"
+    },
+    "usr/local/lib/klokast-air/codex_workspace.py": {
+      "source": "lib/codex_workspace.py",
+      "mode": "0644"
+    }
+  }
+}
