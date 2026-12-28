@@ -17,8 +17,15 @@ import codex_workspace as workspace
 
 INSPECT_CLAUDE = image.inspect_claude
 
+
+def codex_image(test, present=True):
+    """The tests do not depend on the harness of the runner that runs them."""
+    mock=patch.object(workspace,'codex_in_image',return_value=present);mock.start();test.addCleanup(mock.stop)
+
+
 class NativeActivity(unittest.TestCase):
     def setUp(self):
+        codex_image(self)
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
         for name,value in (('ROOT',Path(temporary.name)),):
             mock=patch.object(image.workspace,name,value);mock.start();self.addCleanup(mock.stop)
@@ -31,9 +38,8 @@ class NativeActivity(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);home=root/'home/agent/.codex';home.mkdir(parents=True)
             (root/'klokast-codex.json').write_text('{"version": "0.163.0"}')
-            real=Path
             with patch.object(image.workspace,'HOME',home),patch.object(image,'stop_daemon') as stop, \
-                    patch.object(image,'Path',side_effect=lambda v:root/'klokast-codex.json' if v=='/etc/klokast-codex.json' else real(v)):
+                    patch.object(workspace,'CODEX_RECORD',root/'klokast-codex.json'):
                 image.select_image_package()
             stop.assert_called_once_with('/usr/local/bin/codex')
             self.assertEqual(str((home/'packages/app-server-daemon/current').readlink()),'/opt/codex')
@@ -117,6 +123,7 @@ class NativeActivity(unittest.TestCase):
 
 class StoppedDaemon(unittest.TestCase):
     def setUp(self):
+        codex_image(self)
         mock=patch.object(image,'inspect_claude',return_value=[]);mock.start();self.addCleanup(mock.stop)
         mock=patch.object(image,'inspect_work');mock.start();self.addCleanup(mock.stop)
 
@@ -134,6 +141,33 @@ class StoppedDaemon(unittest.TestCase):
             self.assertEqual(image.inspect(),{'threads':[],'latest':0,'claude':[],'claude_background':[]})
 
 
+class ImageWithoutCodex(unittest.TestCase):
+    """The image of a Claude Code runner: no Codex program, release record or home folder."""
+    def setUp(self):
+        temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup);self.root=Path(temporary.name)
+        for target,name,value in ((workspace,'CODEX_RECORD',self.root/'missing.json'),(workspace,'CODEX',str(self.root/'codex')),
+                                  (workspace,'HOME',self.root/'.codex'),(workspace,'ROOT',self.root/'handoffs')):
+            mock=patch.object(target,name,value);mock.start();self.addCleanup(mock.stop)
+        for name in ('inspect_claude','inspect_work'):
+            mock=patch.object(image,name,return_value=[]);mock.start();self.addCleanup(mock.stop)
+        empty=Mock(returncode=1,stderr='no server running',stdout='')
+        mock=patch.object(workspace,'tmux',return_value=empty);mock.start();self.addCleanup(mock.stop)
+
+    def test_checkpoint_and_restore_never_call_codex(self):
+        operation='a'*24
+        with patch.object(image.subprocess,'run') as run,patch.object(image.subprocess,'check_output') as output:
+            self.assertEqual(image.checkpoint(operation)['phase'],'closed')
+            with patch.object(workspace,'restore',return_value={'phase':'complete'}):
+                self.assertEqual(image.restore(operation),{'phase':'complete'})
+        run.assert_not_called();output.assert_not_called()
+        self.assertFalse((self.root/'.codex').exists())
+
+    def test_an_open_discussion_of_another_codex_stops_the_checkpoint(self):
+        with patch.object(workspace,'live_writers',return_value={'thread'}), \
+                self.assertRaisesRegex(RuntimeError,'not of the runner image has an open discussion'):
+            image.inspect()
+
+
 class WorkspaceProtocol(unittest.TestCase):
     def test_native_status_does_not_pollute_checkpoint_json(self):
         import os, subprocess
@@ -147,7 +181,7 @@ import json,contextlib
 from pathlib import Path
 from unittest.mock import patch
 import air_image_workspace as image
-with patch.object(image.workspace,'ROOT',Path({str(root)!r})), patch.object(image.workspace,'codex_binary',return_value={str(cli)!r}), patch.object(image,'inspect',return_value={{'threads':[],'claude':[]}}), patch.object(image.workspace,'inventory',return_value={{'sessions':[],'discussions':[]}}), patch.object(image.workspace,'frozen_tuis',return_value=contextlib.nullcontext()):
+with patch.object(image.workspace,'ROOT',Path({str(root)!r})), patch.object(image.workspace,'codex_in_image',return_value=True), patch.object(image.workspace,'codex_binary',return_value={str(cli)!r}), patch.object(image,'inspect',return_value={{'threads':[],'claude':[]}}), patch.object(image.workspace,'inventory',return_value={{'sessions':[],'discussions':[]}}), patch.object(image.workspace,'frozen_tuis',return_value=contextlib.nullcontext()):
     print(json.dumps(image.checkpoint('a'*24)))
 """
             env=dict(os.environ,PYTHONPATH=str(Path(__file__).resolve().parents[1]/'lib'))

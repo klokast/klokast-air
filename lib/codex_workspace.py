@@ -24,12 +24,19 @@ HOME=Path('/home/agent/.codex')
 # The checkpoints keep this earlier directory name: workspaces/OPERATION/.
 ROOT=Path('/home/agent/.local/state/klokast/handoffs')
 CODEX='/usr/local/bin/codex'
+# The image writes this release record only when it contains Codex.
+CODEX_RECORD=Path('/etc/klokast-codex.json')
 CLAUDE_BINARY='/usr/local/bin/claude'
 
 
 def codex_environment():
     # The router of the box selects the path of Codex traffic; ambient proxy settings are dropped.
     return {k: v for k, v in os.environ.items() if k.lower() not in ('http_proxy', 'https_proxy', 'all_proxy', 'no_proxy')}
+
+
+def codex_in_image():
+    """An image contains the harness of its runner only: Codex or Claude Code."""
+    return CODEX_RECORD.exists()
 
 
 def codex_binary():

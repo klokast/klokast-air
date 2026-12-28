@@ -84,6 +84,9 @@ def stop_claude_clients(sessions):
 
 
 def inspect_codex():
+    if not workspace.codex_in_image():
+        if workspace.live_writers():raise RuntimeError('a Codex that is not of the runner image has an open discussion; close it')
+        return {'threads':[], 'latest':0}
     binary=workspace.codex_binary()
     try:
         daemon=json.loads(subprocess.check_output([binary,'app-server','daemon','version'],text=True,stderr=subprocess.PIPE,timeout=15))
@@ -214,7 +217,7 @@ def checkpoint(operation):
         # The previous start receipt describes the previous checkpoint. If it
         # stays, restore only verifies the new workspace and never starts it.
         discard_previous_start(path.parent)
-        stop_daemon(workspace.codex_binary())
+        if workspace.codex_in_image():stop_daemon(workspace.codex_binary())
         # Claude Code appends each message to its transcript. Closing the
         # idle pane ends the client; native --resume continues it later.
         for p in rows:
@@ -270,7 +273,8 @@ def restore(operation):
 
 def select_image_package():
     """Select verified image bytes only after the old runtime has stopped."""
-    record=json.loads(Path('/etc/klokast-codex.json').read_text())
+    if not workspace.codex_in_image():return
+    record=json.loads(workspace.CODEX_RECORD.read_text())
     def version(v):return tuple(map(int,v.split('.')))
     target=workspace.HOME/'packages/app-server-daemon/current'
     if (target/'bin/codex').exists():
