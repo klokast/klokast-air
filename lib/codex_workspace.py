@@ -370,12 +370,17 @@ def frozen_tuis(panes,program='codex'):
 
 
 def pane_clients(parent,rows,program='codex'):
-    """The TUI clients below a pane. The Claude Code agent view starts the background supervisor, which is no client."""
+    """The TUI clients below a pane.
+
+    A Claude Code client can start the background supervisor. The supervisor and
+    the background sessions below it belong to no pane, so the walk stops there.
+    """
     from air_workspace import claude_helper
     descendants={parent}
-    for _ in range(16):descendants|={p for p,r in rows.items() if r['parent'] in descendants}
+    for _ in range(16):
+        descendants|={p for p,r in rows.items() if r['parent'] in descendants and not claude_helper(r['argv'])}
     return [p for p in descendants if p in rows and rows[p]['argv'] and
-        Path(rows[p]['argv'][0]).name==program and (program=='claude' and not claude_helper(rows[p]['argv']) or
+        Path(rows[p]['argv'][0]).name==program and (program=='claude' or
             program=='codex' and (len(rows[p]['argv'])==1 or rows[p]['argv'][1] not in ('app-server','exec-server','exec')))]
 
 

@@ -214,13 +214,25 @@ class Workspace(unittest.TestCase):
 
     def test_same_machine_inventory_records_the_claude_discussion(self):
         self.transcript(SESSION)
-        # The agent view starts the background supervisor below its pane; it is no client.
+        # A client starts the background supervisor below its pane. The supervisor and its
+        # background sessions belong to no pane (k002-air, 2026-12-29).
+        background = '22222222-2222-4222-8222-222222222222'
         rows = {30: dict(parent=1, argv=['-bash']), 40: dict(parent=30, argv=['claude']),
-                41: dict(parent=40, argv=['/opt/claude/bin/claude', 'daemon', 'run'])}
+                41: dict(parent=40, argv=['/opt/claude/bin/claude', 'daemon', 'run']),
+                42: dict(parent=41, argv=['claude bg-pty-host', '--bg-pty-host', '/tmp/p.sock']),
+                43: dict(parent=42, argv=['/opt/claude/bin/claude', '--session-id', background])}
+        clients = {40: {'session': SESSION, 'status': 'idle', 'kind': 'interactive'},
+                   43: {'session': background, 'status': 'idle', 'kind': 'bg'}}
         with patch.object(workspace, 'tmux', side_effect=self.tmux('claude')), \
                 patch('air_workspace.processes', return_value=rows), \
-                patch('air_workspace.claude_clients', return_value={40: {'session': SESSION, 'status': 'idle'}}):
+                patch('air_workspace.claude_clients', return_value=clients):
             value = workspace.inventory('a' * 24)
+            record = {'started': {}, 'ended': set()}
+            self.assertEqual(workspace.recorded_claude('%2', rows, clients, record), SESSION)
+            # Two clients of the pane itself stay ambiguous.
+            rows[44] = dict(parent=30, argv=['claude'])
+            with self.assertRaisesRegex(RuntimeError, 'cannot identify one Claude Code discussion'):
+                workspace.inventory('b' * 24)
         self.assertEqual(value['claude'], [SESSION])
         self.assertEqual(value['sessions'][0]['windows'][0]['panes'][0]['claude'], SESSION)
         self.assertNotIn('claude_client', value['sessions'][0]['windows'][0]['panes'][0])
