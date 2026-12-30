@@ -14,3 +14,7 @@ The Instance of a Klokast deployment pins one commit of this repository
 here selects nothing. See `doc/airunner.md#runner-source` in klokast-box.
 
 Tests: `python3 -m unittest discover -s tests`.
+Agents run them inside a tmux pane of their own runner. Thus each test module
+that imports workspace code first imports `tests/live_tmux_guard.py`. Before you
+remove a refusal in that code, run its tests with a fake `tmux` and a fake
+`os.kill`: a test that continues past it can stop the session of the agent.
