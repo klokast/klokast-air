@@ -1,4 +1,5 @@
 import contextlib
+import fcntl
 import importlib.util
 import json
 import io
@@ -215,14 +216,40 @@ class WorkspaceTest(unittest.TestCase):
         with patch.object(workspace,'run',return_value=subprocess.CompletedProcess([],1,'','no server running')):
             self.assertEqual(workspace.detach_clients(),0)
 
+    def test_an_attached_terminal_does_not_hold_the_lock_of_an_update(self):
+        """`open` must become tmux: an update takes the lock before it detaches the clients (k002-air, 2026-12-31)."""
+        (self.directory/'workspace.lock').touch()
+        fake=self.directory/'bin';fake.mkdir()
+        (fake/'tmux').write_text('#!/bin/sh\necho attached\nread line\n');(fake/'tmux').chmod(0o755)
+        code=('import sys,types;sys.path.insert(0,%r);import air_workspace as w;from pathlib import Path;w.STATE=Path(%r);'
+              'w.pwd=types.SimpleNamespace(getpwnam=lambda n:types.SimpleNamespace(pw_uid=w.os.geteuid()));'
+              'w.status=lambda:dict(available=True,reservation=None);w.IMAGE_WORKSPACE=%r;sys.exit(w.main(["open"]))'
+              %(str(ROOT/'lib'),str(self.directory),os.devnull))
+        terminal=subprocess.Popen([sys.executable,'-B','-c',code],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,
+                                  env=dict(os.environ,PATH=str(fake)+':'+os.environ['PATH']))
+        self.addCleanup(terminal.stdout.close);self.addCleanup(terminal.wait);self.addCleanup(terminal.stdin.close)
+        self.assertEqual(terminal.stdout.readline(),'attached\n')
+        with (self.directory/'workspace.lock').open() as lock:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+
+    def test_a_used_lock_names_its_cause(self):
+        (self.directory/'workspace.lock').touch()
+        for mode,uid,argv,cause in ((fcntl.LOCK_SH,0,['image-begin','--operation','a'*24,'--owner','air'],'a terminal opens the tmux workspace now'),
+                                    (fcntl.LOCK_EX,1004,['open'],'a controller operation closes the runner now')):
+            with self.subTest(argv=argv),(self.directory/'workspace.lock').open() as held, \
+                    patch.object(workspace.os,'geteuid',return_value=uid),patch.object(workspace.pwd,'getpwnam') as user, \
+                    contextlib.redirect_stderr(io.StringIO()) as error:
+                fcntl.flock(held,mode);user.return_value.pw_uid=1004
+                self.assertEqual(workspace.main(argv),1)
+                self.assertIn(cause,error.getvalue());self.assertIn('workspace.lock',error.getvalue())
+
     def test_open_reattaches_without_detaching_clients_or_new_name(self):
         (self.directory / 'workspace.lock').touch()
         with patch.object(workspace.os, 'geteuid', return_value=1004), patch.object(workspace.pwd, 'getpwnam') as user, \
                 patch.object(workspace, 'status', return_value=dict(available=True, maintenance=False, reservation=None)), \
-                patch.object(workspace.subprocess, 'call', return_value=0) as execute:
+                patch.object(workspace.subprocess, 'call', return_value=0), patch.object(workspace.os, 'execvp') as execute:
             user.return_value.pw_uid = 1004
             self.assertEqual(workspace.main(['open']), 0)
-            self.assertEqual(execute.call_args.args[0], ['tmux', '-u', 'new-session', '-A', '-s', 'main', '-c', str(workspace.REPO)])
+            self.assertEqual(execute.call_args.args[1], ['tmux', '-u', 'new-session', '-A', '-s', 'main', '-c', str(workspace.REPO)])
 
     def test_closed_runner_refuses_to_open_and_names_the_operation(self):
         (self.directory/'workspace.lock').touch()

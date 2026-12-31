@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Runner workspace and conservative activity evidence. No background process."""
 import argparse
+import contextlib
 import fcntl
 import json
 import os
@@ -348,6 +349,16 @@ def closed_by(value):
     return OWNERS.get(value.get('owner'), 'controller') + ' operation ' + str(value.get('operation'))
 
 
+@contextlib.contextmanager
+def workspace_lock(mode, cause):
+    """Hold workspace.lock: shared while a terminal opens the workspace, exclusive while an operation closes it."""
+    path = STATE / 'workspace.lock'
+    with path.open('r') as lock:
+        try: fcntl.flock(lock, mode | fcntl.LOCK_NB)
+        except BlockingIOError as error: raise RuntimeError(cause + ': ' + str(path) + ': ' + str(error)) from error
+        yield
+
+
 def close(operation, owner):
     """Final activity check, then close the runner. Hold workspace.lock exclusively."""
     if os.geteuid() != 0:
@@ -395,8 +406,7 @@ def main(argv=None):
         if args.action == 'open':
             if os.geteuid() != pwd.getpwnam('agent').pw_uid:
                 raise RuntimeError('open the workspace as agent')
-            with (STATE / 'workspace.lock').open('r') as lock:
-                fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            with workspace_lock(fcntl.LOCK_SH, 'a controller operation closes the runner now'):
                 value = status()
                 if value.get('reservation'):
                     # The saved workspace returns when the dom0 or runner update ends.
@@ -410,7 +420,9 @@ def main(argv=None):
                     raise RuntimeError('the workspace of the previous boot did not start again; '
                                        'the error above names its discussions')
                 # mosh-server on musl passes no LANG, and a non-UTF-8 client draws each non-ASCII cell as '_'.
-                return subprocess.call(['tmux', '-u', 'new-session', '-A', '-s', 'main', '-c', str(REPO)])
+                # Become tmux: exec releases the lock. A child would keep it until the user detaches, and an
+                # update takes the lock before it detaches the clients.
+                os.execvp('tmux', ['tmux', '-u', 'new-session', '-A', '-s', 'main', '-c', str(REPO)])
         elif args.action == 'record':
             # The tmux and Claude Code hooks of the image call this as agent.
             if os.geteuid() != pwd.getpwnam('agent').pw_uid:
@@ -426,8 +438,7 @@ def main(argv=None):
         elif args.action == 'image-begin':
             if not args.operation or not args.owner:
                 raise RuntimeError('closing the runner needs --operation and --owner')
-            with (STATE / 'workspace.lock').open('r') as lock:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with workspace_lock(fcntl.LOCK_EX, 'a terminal opens the tmux workspace now'):
                 value=close(args.operation, args.owner)
                 # After the final check: no agent runs, and the closure refuses a new connection.
                 value['detached_clients']=detach_clients()

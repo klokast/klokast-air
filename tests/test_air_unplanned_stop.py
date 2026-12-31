@@ -273,13 +273,14 @@ class Helper(unittest.TestCase):
         with patch.object(helper.os, 'geteuid', return_value=1004), patch.object(helper.pwd, 'getpwnam') as user, \
                 patch.object(helper, 'status', return_value=dict(available=True, maintenance=False, reservation=None)), \
                 patch.object(helper.subprocess, 'call', side_effect=call), \
+                patch.object(helper.os, 'execvp', side_effect=lambda _, argv: calls.append(argv)), \
                 patch('sys.stderr', new_callable=io.StringIO) as error:
             user.return_value.pw_uid = 1004
             code = helper.main(['open'])
         return code, calls, error.getvalue()
 
     def test_open_restores_an_unplanned_stop_before_it_attaches(self):
-        code, calls, _ = self.open([0, 0])
+        code, calls, _ = self.open([0])
         self.assertEqual(code, 0)
         self.assertEqual(calls[0], ['python3', helper.IMAGE_WORKSPACE, 'recover'])
         self.assertEqual(calls[1][:4], ['tmux', '-u', 'new-session', '-A'])
