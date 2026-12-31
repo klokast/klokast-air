@@ -202,4 +202,28 @@ class WorkspaceShape(unittest.TestCase):
                                            'workspace': saved})
 
 
+class PaneRows(unittest.TestCase):
+    """tmux 3.8 stops a slow format after 100 ms, gives the start of the row, and exits 0 (k002-air, 2026-12-31)."""
+    WHOLE='main\t4\tplan\t{"V":2}\t1\t0\t%0\tbash\t/home/agent\ttitle\t1\t136\t36\t0\t0\t136\t36\t.\n'
+
+    def inventory(self,replies,clock=None):
+        with patch.object(workspace,'tmux',side_effect=[Mock(returncode=0,stdout=r,stderr='') for r in replies]), \
+                patch.object(workspace.time,'sleep'), \
+                patch.object(workspace.time,'monotonic',side_effect=clock or [0]*9):
+            return workspace.inventory('a'*24)['sessions'][0]['windows'][0]['panes']
+
+    def test_a_cut_row_is_read_when_the_server_has_time(self):
+        for cut in ('main\t4\tplan\t{"V":2}\t1\t0\t%0\t\n',
+                    # A cut in the last number leaves the correct count of fields.
+                    self.WHOLE.replace('136\t36\t.\n','136\t\n')):
+            with self.subTest(cut=cut):self.assertEqual(self.inventory([cut,self.WHOLE])[0]['cell'],[0,0,136,36])
+
+    def test_the_error_names_the_cut_row(self):
+        with self.assertRaisesRegex(RuntimeError,'for 10 seconds.* main:4 .*7 of 17 fields'):
+            self.inventory(['main\t4\tplan\t{"V":2}\t1\t0\t%0\t\n']*2,clock=[0,1,11])
+
+    def test_a_unicode_line_separator_in_a_title_does_not_split_the_row(self):
+        self.assertEqual(len(self.inventory([self.WHOLE.replace('title','a\u2028b\x85c')])),1)
+
+
 if __name__=='__main__':unittest.main()

@@ -63,7 +63,7 @@ class Base(unittest.TestCase):
 class LiveInventory(Base):
     def tmux(self, command, cwd='/home/agent'):
         listing = '\t'.join(['main', '1', 'Claude', 'abcd,120x40,0,0,2', '1', '0', '%2', command,
-                             cwd, 'title', '1', '120', '40', '0', '0', '120', '40'])
+                             cwd, 'title', '1', '120', '40', '0', '0', '120', '40', '.'])
         def run(*args, check=True):
             if args[0] == 'list-panes': return Mock(returncode=0, stdout=listing + '\n', stderr='')
             if args[0] == 'display-message': return Mock(returncode=0, stdout='30\n', stderr='')

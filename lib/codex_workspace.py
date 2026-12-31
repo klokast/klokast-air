@@ -117,6 +117,38 @@ def match_discussion(title,cwd,threads):
     return candidates[0]['id']
 
 
+PANE_FIELDS=('session_name','window_index','window_name','window_layout','window_active','pane_index','pane_id',
+             'pane_current_command','pane_current_path','pane_title','pane_active','window_width','window_height',
+             'pane_left','pane_top','pane_width','pane_height')
+
+
+def pane_rows():
+    """The PANE_FIELDS of each tmux pane, or no rows without a tmux server.
+
+    tmux 3.8 stops a format after 100 ms, gives the start of the row and
+    exits 0: a server that waits for the CPU, for example while a boot starts
+    all discussions, cuts rows. The last field is a constant, so that a cut
+    shows. Wait until the server has time for whole rows. The deadline is
+    shorter than the wait of the other writers in live_lock.
+    """
+    count=len(PANE_FIELDS)
+    line='\t'.join('#{%s}'%name for name in PANE_FIELDS)+'\t.'
+    deadline=time.monotonic()+10
+    while True:
+        result=tmux('list-panes','-a','-F',line,check=False)
+        if result.returncode:
+            if any(t in result.stderr for t in ('no server running','error connecting to','failed to connect')):return []
+            raise RuntimeError('cannot inspect tmux workspace: '+result.stderr.strip()[-400:])
+        # Not splitlines: a title can contain a Unicode line separator.
+        rows=[row.split('\t') for row in result.stdout.split('\n') if row]
+        cut=[row for row in rows if len(row)!=count+1 or row[-1]!='.']
+        if not cut:return [row[:-1] for row in rows]
+        if time.monotonic()>=deadline:
+            raise RuntimeError('tmux gave incomplete pane rows for 10 seconds, the first for window %s with %d of %d fields; '
+                               'the tmux server is too busy'%(':'.join(cut[0][:2]),len(cut[0])-1,count))
+        time.sleep(0.2)
+
+
 def inventory(operation,session=None,frozen=(),record=None):
     """The tmux sessions, windows and panes, and the discussion that each agent pane resumes.
 
@@ -124,15 +156,8 @@ def inventory(operation,session=None,frozen=(),record=None):
     recorded_claude. The restore after that stop decides which conversation
     still exists, and an agent pane outside the retained home restores as a shell.
     """
-    result=tmux('list-panes','-a','-F',
-        '#{session_name}\t#{window_index}\t#{window_name}\t#{window_layout}\t#{window_active}\t#{pane_index}\t#{pane_id}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_title}\t#{pane_active}\t#{window_width}\t#{window_height}'
-        '\t#{pane_left}\t#{pane_top}\t#{pane_width}\t#{pane_height}',check=False)
     sessions={};selected=[]
-    if result.returncode and any(t in result.stderr for t in ('no server running','error connecting to','failed to connect')):
-        result.stdout=''
-    elif result.returncode:raise RuntimeError('cannot inspect tmux workspace')
-    fields=[line.split('\t') for line in result.stdout.splitlines()]
-    if any(len(row)!=17 for row in fields):raise RuntimeError('unsupported tmux workspace fields')
+    fields=pane_rows()
     needs_rpc=any(row[7]=='codex' for row in fields)
     claude=[];unused=[]
     if any(row[7]=='claude' for row in fields):
@@ -140,11 +165,9 @@ def inventory(operation,session=None,frozen=(),record=None):
         rows=processes(os.geteuid());clients=claude_clients(rows)
     with LiveRPC(codex_binary()) if needs_rpc else contextlib.nullcontext(None) as rpc:
         threads=loaded(rpc) if rpc else []
-        for line in result.stdout.splitlines():
-            fields=line.split('\t')
-            if len(fields)!=17:raise RuntimeError('unsupported tmux workspace fields')
-            name,index,wname,layout,active,pindex,pid,command,cwd,title,pactive,width,height=fields[:13]
-            cell=[int(v) for v in fields[13:]]
+        for row in fields:
+            name,index,wname,layout,active,pindex,pid,command,cwd,title,pactive,width,height=row[:13]
+            cell=[int(v) for v in row[13:]]
             if session and name!=session:continue
             if pid in frozen:command='codex'
             if any(c in name for c in ':\n\r\t') or len(name)>80:raise RuntimeError('unsupported tmux session name')
