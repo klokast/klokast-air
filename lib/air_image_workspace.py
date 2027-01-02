@@ -116,11 +116,9 @@ def inspect_codex():
 
 def tmux_panes():
     """Pane process, window and title of each tmux pane; a refusal names its window."""
-    result=workspace.tmux('list-panes','-a','-F',
-        '#{pane_pid}\t#{session_name}:#{window_index}\t#{window_name}\t#{pane_current_path}\t#{pane_title}\t#{session_attached}',
-        check=False)
-    if result.returncode:return []
-    return [row for row in (line.split('\t') for line in result.stdout.splitlines()) if len(row)==6]
+    rows=workspace.pane_rows(('pane_pid','session_name','window_index','window_name','pane_current_path','pane_title',
+                              'session_attached'))
+    return [[pid,session+':'+index,*rest] for pid,session,index,*rest in rows]
 
 
 def window_label(row):

@@ -225,5 +225,39 @@ class PaneRows(unittest.TestCase):
     def test_a_unicode_line_separator_in_a_title_does_not_split_the_row(self):
         self.assertEqual(len(self.inventory([self.WHOLE.replace('title','a\u2028b\x85c')])),1)
 
+    def read(self,call,replies,clock=None):
+        """Give each tmux listing the next reply; other commands of `status` succeed."""
+        import air_workspace as air
+        replies=list(replies)
+        def execute(argv,**kwargs):
+            listing=any(w in ('list-panes','list-sessions') for w in argv)
+            return Mock(returncode=0,stdout=replies.pop(0) if listing else '',stderr='')
+        with patch.object(workspace.subprocess,'run',side_effect=execute),patch.object(workspace.time,'sleep'), \
+                patch.object(workspace.time,'monotonic',side_effect=clock or [0]*9), \
+                patch.object(air.pwd,'getpwnam',return_value=Mock(pw_uid=os.geteuid())), \
+                patch.object(air,'codex_writers',return_value=[]),patch.object(air,'processes',return_value={}), \
+                patch.object(air,'closure',return_value=None):
+            value=call()
+        self.assertEqual(replies,[])
+        return value
+
+    def test_a_refusal_names_the_window_of_a_cut_row(self):
+        import air_image_workspace as image
+        whole='10\tmain\t4\tplan\t/home/agent\ttitle\t1\t.\n'
+        # A cut in the title leaves no count of clients; the old code then told "no tmux window".
+        panes=self.read(image.tmux_panes,['10\tmain\t4\tplan\t/home/agent\tti\n',whole])
+        self.assertEqual(image.claude_window(10,{},panes),'in tmux window main:4 "plan"')
+        with self.assertRaisesRegex(RuntimeError,'list-panes.*for 10 seconds'):
+            self.read(image.tmux_panes,['10\tmain\t4\n']*2,clock=[0,1,11])
+
+    def test_the_status_waits_for_whole_session_rows(self):
+        import air_workspace as air
+        whole='ma|in\t1\t50\t40\t.\n'
+        for cut in ('ma|in\t1\n','ma|in\t1\t5\t\n'):
+            with self.subTest(cut=cut):
+                self.assertEqual(self.read(air.status,[cut,whole])['sessions'],[{'name':'ma|in','attached':1,'activity':50}])
+        with self.assertRaisesRegex(RuntimeError,'list-sessions.*for 10 seconds.*main:1 .*1 of 4 fields'):
+            self.read(air.status,['main\t1\n']*2,clock=[0,1,11])
+
 
 if __name__=='__main__':unittest.main()

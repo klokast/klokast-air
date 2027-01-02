@@ -35,11 +35,11 @@ class WorkspaceTest(unittest.TestCase):
         state = patch.object(workspace, 'STATE', self.directory)
         state.start(); self.addCleanup(state.stop)
 
-    def test_controller_locale_uses_printable_tmux_fields(self):
+    def test_controller_locale_keeps_the_tmux_fields(self):
         calls=[]
         def run(argv,**kwargs):
             calls.append(argv)
-            return subprocess.CompletedProcess(argv,0,'main|0|900|800\nuser|notes|1|901|850\n' if argv[0]=='tmux' else '', '')
+            return subprocess.CompletedProcess(argv,0,'main\t0\t900\t800\t.\nuser|notes\t1\t901\t850\t.\n' if argv[0]=='tmux' else '', '')
         with patch.object(workspace,'run',side_effect=run),patch.object(workspace,'processes',return_value={}), \
                 patch.object(workspace,'codex_writers',return_value=[]), \
                 patch.object(workspace.os,'geteuid',return_value=0), \
@@ -48,7 +48,8 @@ class WorkspaceTest(unittest.TestCase):
         self.assertEqual(value['attached'],1)
         self.assertTrue(value['workspace'])
         self.assertEqual(value['sessions'][1]['name'],'user|notes')
-        self.assertNotIn('\t',next(c for c in calls if c[0]=='tmux')[-1])
+        # Without -u, tmux replaces tabs in the C locale.
+        self.assertEqual(next(c for c in calls if c[0]=='tmux')[1],'-u')
 
     def test_missing_runner_prerequisites_are_reported_separately(self):
         for missing in ('repository', 'tmux', 'mosh-server'):

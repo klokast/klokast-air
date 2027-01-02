@@ -31,6 +31,34 @@ def run(argv, *, user=False, check=True, timeout=15):
     return result
 
 
+def tmux_rows(call, command, fields):
+    """The fields of each row of a tmux listing, or no rows without a tmux server.
+
+    `call` runs `tmux -u` with the arguments that follow: without -u, tmux
+    replaces tabs in the C locale of a controller.
+    tmux 3.8 stops a format after 100 ms, gives the start of the row and
+    exits 0: a server that waits for the CPU, for example while a boot starts
+    all discussions, cuts rows. The last field is a constant, so that a cut
+    shows. Wait until the server has time for whole rows. The deadline is
+    shorter than the wait of the other writers in live_lock.
+    """
+    line = '\t'.join('#{%s}' % name for name in fields) + '\t.'
+    deadline = time.monotonic() + 10
+    while True:
+        result = call(*command, '-F', line)
+        if result.returncode:
+            if any(t in result.stderr for t in ('no server running', 'error connecting to', 'failed to connect')): return []
+            raise RuntimeError('tmux ' + command[0] + ' failed: ' + result.stderr.strip()[-400:])
+        # Not splitlines: a title can contain a Unicode line separator.
+        rows = [row.split('\t') for row in result.stdout.split('\n') if row]
+        cut = [row for row in rows if len(row) != len(fields) + 1 or row[-1] != '.']
+        if not cut: return [row[:-1] for row in rows]
+        if time.monotonic() >= deadline:
+            raise RuntimeError('tmux %s gave incomplete rows for 10 seconds; the first one starts with %s and has %d of %d fields; '
+                               'the tmux server is too busy' % (command[0], ':'.join(cut[0][:2]), len(cut[0]) - 1, len(fields)))
+        time.sleep(0.2)
+
+
 def read(path, default=None):
     try:
         return json.loads(path.read_text())
@@ -226,23 +254,15 @@ def status():
     agent = pwd.getpwnam('agent')
     if os.geteuid() not in (0, agent.pw_uid):
         raise RuntimeError('run the workspace helper as agent or through controller maintenance')
-    # tmux can sanitize control characters in a non-UTF-8 controller locale.
-    # Use printable separators and split numeric fields from the right.
     commands = {command: run(['sh', '-c', 'command -v ' + command], check=False).returncode == 0
                 for command in ('tmux', 'mosh-server')}
     sessions = []
     if commands['tmux']:
-        result = run(['tmux', 'list-sessions', '-F', '#{session_name}|#{session_attached}|#{session_activity}|#{session_last_attached}'], user=True, check=False)
-        if result.returncode:
-            if not any(v in result.stderr for v in ('no server running', 'error connecting to', 'failed to connect to server')):
-                raise RuntimeError('cannot inspect tmux sessions: ' + result.stderr.strip())
-        else:
-            for line in result.stdout.splitlines():
-                fields=line.rsplit('|',3)
-                if len(fields)!=4:raise RuntimeError('tmux returned an unsupported session status; keep the runner available for inspection')
-                name, attached, activity, last_attached = fields
-                sessions.append({'name': name, 'attached': int(attached),
-                                 'activity': max(int(activity or 0), int(last_attached or 0))})
+        for name, attached, activity, last_attached in tmux_rows(
+                lambda *argv: run(['tmux', '-u', *argv], user=True, check=False), ('list-sessions',),
+                ('session_name', 'session_attached', 'session_activity', 'session_last_attached')):
+            sessions.append({'name': name, 'attached': int(attached),
+                             'activity': max(int(activity or 0), int(last_attached or 0))})
     threads=codex_writers();rows=processes(agent.pw_uid)
     busy = classify(rows, os.getpid(), live_codex=bool(threads))
     unknown=[pid for pid in busy if not known_codex(rows[pid]['argv'],threads)]

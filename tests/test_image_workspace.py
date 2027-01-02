@@ -47,7 +47,7 @@ class NativeActivity(unittest.TestCase):
             self.assertFalse(json.loads((home/'app-server-daemon/settings.json').read_text())['updater']['autoUpdateEnabled'])
 
     def test_active_approval_and_error_threads_block_shutdown(self):
-        panes=subprocess.CompletedProcess([],0,'9\tmain:6\tcodex\t/home/agent/src\tReview | src\t1\n','')
+        panes=subprocess.CompletedProcess([],0,'9\tmain\t6\tcodex\t/home/agent/src\tReview | src\t1\t.\n','')
         for status,activity in (({'type':'active','activeFlags':[]},'runs a turn'),
                                 ({'type':'active','activeFlags':['waitingOnApproval']},'waits for an approval'),
                                 ({'type':'systemError'},'stopped on a system error'),({'type':'notLoaded'},'is not loaded')):
@@ -61,7 +61,7 @@ class NativeActivity(unittest.TestCase):
 
     def test_claude_refusal_names_its_tmux_window(self):
         rows={8:dict(parent=5),5:dict(parent=1)}
-        panes=subprocess.CompletedProcess([],0,'5\tmain:2\tclaude\t/home/agent\ttitle\t1\n','')
+        panes=subprocess.CompletedProcess([],0,'5\tmain\t2\tclaude\t/home/agent\ttitle\t1\t.\n','')
         clients={8:{'session':'s','status':'waiting','cwd':'/home/agent','kind':'interactive'}}
         with patch('air_workspace.processes',return_value=rows),patch('air_workspace.claude_clients',return_value=clients), \
                 patch.object(workspace,'tmux',return_value=panes):
@@ -69,7 +69,7 @@ class NativeActivity(unittest.TestCase):
                 INSPECT_CLAUDE()
     def test_claude_refusal_names_a_detached_session_without_status(self):
         rows={8:dict(parent=5),5:dict(parent=1)}
-        panes=subprocess.CompletedProcess([],0,'5\t1:2\tclaude\t/home/agent\ttitle\t0\n','')
+        panes=subprocess.CompletedProcess([],0,'5\t1\t2\tclaude\t/home/agent\ttitle\t0\t.\n','')
         clients={8:{'session':'s','status':'unknown','cwd':'/home/agent','kind':'interactive'}}
         with patch('air_workspace.processes',return_value=rows),patch('air_workspace.claude_clients',return_value=clients), \
                 patch.object(workspace,'tmux',return_value=panes),patch.object(workspace,'claude_transcript',return_value=True):

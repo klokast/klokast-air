@@ -122,31 +122,10 @@ PANE_FIELDS=('session_name','window_index','window_name','window_layout','window
              'pane_left','pane_top','pane_width','pane_height')
 
 
-def pane_rows():
-    """The PANE_FIELDS of each tmux pane, or no rows without a tmux server.
-
-    tmux 3.8 stops a format after 100 ms, gives the start of the row and
-    exits 0: a server that waits for the CPU, for example while a boot starts
-    all discussions, cuts rows. The last field is a constant, so that a cut
-    shows. Wait until the server has time for whole rows. The deadline is
-    shorter than the wait of the other writers in live_lock.
-    """
-    count=len(PANE_FIELDS)
-    line='\t'.join('#{%s}'%name for name in PANE_FIELDS)+'\t.'
-    deadline=time.monotonic()+10
-    while True:
-        result=tmux('list-panes','-a','-F',line,check=False)
-        if result.returncode:
-            if any(t in result.stderr for t in ('no server running','error connecting to','failed to connect')):return []
-            raise RuntimeError('cannot inspect tmux workspace: '+result.stderr.strip()[-400:])
-        # Not splitlines: a title can contain a Unicode line separator.
-        rows=[row.split('\t') for row in result.stdout.split('\n') if row]
-        cut=[row for row in rows if len(row)!=count+1 or row[-1]!='.']
-        if not cut:return [row[:-1] for row in rows]
-        if time.monotonic()>=deadline:
-            raise RuntimeError('tmux gave incomplete pane rows for 10 seconds, the first for window %s with %d of %d fields; '
-                               'the tmux server is too busy'%(':'.join(cut[0][:2]),len(cut[0])-1,count))
-        time.sleep(0.2)
+def pane_rows(fields=PANE_FIELDS):
+    """These fields of each tmux pane; see tmux_rows."""
+    from air_workspace import tmux_rows
+    return tmux_rows(lambda *args:tmux(*args,check=False),('list-panes','-a'),fields)
 
 
 def inventory(operation,session=None,frozen=(),record=None):
